@@ -233,6 +233,12 @@
             border: 1px solid #ffeeba;
         }
         
+        .debug-info {
+            font-size: 0.8rem;
+            color: #888;
+            margin-top: 5px;
+        }
+        
         @media (max-width: 768px) {
             .filters {
                 grid-template-columns: 1fr;
@@ -266,27 +272,29 @@
                         <option value="easy">Facile</option>
                         <option value="medium">Moyen</option>
                         <option value="hard">Difficile</option>
+                        <option value="deadly">Mortel</option>
                     </select>
                 </div>
                 
                 <div class="filter-group">
                     <label for="environment">Environnement</label>
                     <select id="environment">
-                        <option value="random">Aléatoire</option>
+                        <option value="any">Tous environnements</option>
                         <option value="forest">Forêt</option>
                         <option value="mountain">Montagne</option>
                         <option value="dungeon">Donjon</option>
                         <option value="urban">Urbain</option>
+                        <option value="aquatic">Aquatique</option>
                     </select>
                 </div>
                 
                 <div class="filter-group">
-                    <label for="level">Niveau</label>
+                    <label for="level">Niveau du groupe</label>
                     <input type="number" id="level" min="1" max="20" value="5">
                 </div>
                 
                 <div class="filter-group">
-                    <label for="players">Joueurs</label>
+                    <label for="players">Nombre de joueurs</label>
                     <input type="number" id="players" min="1" max="10" value="4">
                 </div>
             </div>
@@ -299,6 +307,7 @@
                     <p id="combat-description"></p>
                     <p id="environment-info"></p>
                     <p class="cache-info" id="cache-info"></p>
+                    <p class="debug-info" id="debug-info"></p>
                 </div>
                 
                 <div class="monsters-header">
@@ -323,7 +332,10 @@
             "Des gardes patrouillant leur territoire",
             "Une chasse à l'homme où les PJ sont les proies",
             "La défense d'un point stratégique contre des assaillants",
-            "Un piège mortel activé par inadvertance"
+            "Un piège mortel activé par inadvertance",
+            "Une confrontation pour des ressources limitées",
+            "Un malentendu qui dégénère en violence",
+            "Des créatures protégeant leur progéniture"
         ];
 
         let environments = {
@@ -331,7 +343,8 @@
             mountain: "Terrain escarpé et rocheux avec des dénivelés. Certaines zones sont instables.",
             dungeon: "Couloir sombre et étroit ou salle aux murs de pierre. Pièges possibles.",
             urban: "Rues et bâtiments offrant de nombreuses possibilités de couvert.",
-            random: "Environment imprévisible avec des caractéristiques variables."
+            aquatic: "Zone aquatique ou côtière. Le mouvement peut être entravé dans l'eau.",
+            any: "Environment varié pouvant inclure différents types de terrain."
         };
 
         // Configuration
@@ -488,6 +501,36 @@
                 wisdom: 13,
                 charisma: 15,
                 attacks: ["Arc court: +5 pour toucher, 6 (1d6+2) dégâts perforants plus 21 (6d6) dégâts de poison"]
+            },
+            {
+                name: "Élémentaire de terre",
+                type: "Élémentaire",
+                challenge_rating: 5,
+                armor_class: 17,
+                hit_points: 126,
+                speed: { walk: "9m", burrow: "9m" },
+                strength: 20,
+                dexterity: 8,
+                constitution: 20,
+                intelligence: 5,
+                wisdom: 10,
+                charisma: 5,
+                attacks: ["Coup: +8 pour toucher, 14 (2d8+5) dégâts contondants"]
+            },
+            {
+                name: "Liche",
+                type: "Mort-vivant",
+                challenge_rating: 21,
+                armor_class: 17,
+                hit_points: 135,
+                speed: { walk: "9m" },
+                strength: 11,
+                dexterity: 16,
+                constitution: 16,
+                intelligence: 20,
+                wisdom: 14,
+                charisma: 16,
+                attacks: ["Contact paralysant: +12 pour toucher, 10 (3d6) dégâts de froid"]
             }
         ];
 
@@ -495,8 +538,7 @@
         const CORS_PROXIES = [
             'https://corsproxy.io/?',
             'https://api.allorigins.win/raw?url=',
-            'https://crossorigin.me/',
-            'https://cors-anywhere.herokuapp.com/'
+            'https://crossorigin.me/'
         ];
 
         // Chargement initial
@@ -568,8 +610,7 @@
                 const response = await fetch(proxyUrl + encodeURIComponent(targetUrl), {
                     headers: {
                         'X-Requested-With': 'XMLHttpRequest'
-                    },
-                    signal: AbortSignal.timeout(10000) // Timeout après 10 secondes
+                    }
                 });
                 
                 if (!response.ok) {
@@ -578,8 +619,8 @@
                 
                 const data = await response.json();
                 
-                // Prendre seulement les premiers pour la démo
-                const monsterList = data.results.slice(0, 20);
+                // Prendre plus de monstres pour avoir plus de variété
+                const monsterList = data.results.slice(0, 50); // Prendre 50 monstres
                 
                 // Charger les détails de chaque monstre
                 const monsterDetails = await Promise.all(
@@ -588,8 +629,7 @@
                             const detailResponse = await fetch(proxyUrl + encodeURIComponent(`https://www.dnd5eapi.co${monster.url}`), {
                                 headers: {
                                     'X-Requested-With': 'XMLHttpRequest'
-                                },
-                                signal: AbortSignal.timeout(8000) // Timeout après 8 secondes
+                                }
                             });
                             
                             if (!detailResponse.ok) {
@@ -615,7 +655,7 @@
                 
             } catch (error) {
                 console.error('Erreur chargement API:', error);
-                throw error; // Propager l'erreur pour les nouvelles tentatives
+                throw error;
             }
         }
 
@@ -671,30 +711,56 @@
             const players = parseInt(document.getElementById('players').value);
             
             // Déterminer l'environnement si aléatoire
-            const selectedEnvironment = environment === 'random' ? 
-                ['forest', 'mountain', 'dungeon', 'urban'][Math.floor(Math.random() * 4)] : 
-                environment;
+            const selectedEnvironment = environment;
             
             // Sélectionner un concept aléatoire
             const concept = combatConcepts[Math.floor(Math.random() * combatConcepts.length)];
             
+            // Déterminer la plage de CR appropriée selon le niveau
+            let minCR = 0;
+            let maxCR = 10; // Augmenter la limite maximale
+            
+            switch(difficulty) {
+                case 'easy':
+                    maxCR = Math.max(1, level / 2);
+                    break;
+                case 'medium':
+                    maxCR = Math.max(2, level);
+                    break;
+                case 'hard':
+                    maxCR = Math.max(3, level * 1.5);
+                    break;
+                case 'deadly':
+                    maxCR = Math.max(5, level * 2);
+                    break;
+                default: // random
+                    maxCR = Math.max(2, level * 1.2);
+            }
+            
             // Filtrer les monstres par niveau de difficulté
             const suitableMonsters = allMonsters.filter(monster => {
-                const cr = monster.challenge_rating || 0;
-                return cr <= level / 2 + 1;
+                const cr = parseFloat(monster.challenge_rating) || 0;
+                return cr >= minCR && cr <= maxCR;
             });
             
-            // Sélectionner 1-3 monstres
-            const numMonsters = Math.min(suitableMonsters.length, Math.floor(Math.random() * 3) + 1);
-            const selectedMonsters = [];
+            // Debug: afficher le nombre de monstres disponibles
+            const debugInfo = `Monstres disponibles: ${suitableMonsters.length} (CR ${minCR}-${maxCR})`;
+            document.getElementById('debug-info').textContent = debugInfo;
+            console.log(debugInfo);
             
-            for (let i = 0; i < numMonsters; i++) {
-                if (suitableMonsters.length === 0) break;
-                
-                const randomIndex = Math.floor(Math.random() * suitableMonsters.length);
-                selectedMonsters.push(suitableMonsters[randomIndex]);
-                // Éviter les doublons
-                suitableMonsters.splice(randomIndex, 1);
+            // Sélectionner un nombre aléatoire de monstres (1-4)
+            let numMonsters;
+            if (suitableMonsters.length === 0) {
+                // Si aucun monstre ne correspond, élargir les critères
+                const allMonstersFiltered = allMonsters.filter(monster => {
+                    const cr = parseFloat(monster.challenge_rating) || 0;
+                    return cr <= level + 2;
+                });
+                numMonsters = Math.min(allMonstersFiltered.length, Math.floor(Math.random() * 3) + 1);
+                var selectedMonsters = selectRandomMonsters(allMonstersFiltered, numMonsters);
+            } else {
+                numMonsters = Math.min(suitableMonsters.length, Math.floor(Math.random() * 4) + 1);
+                var selectedMonsters = selectRandomMonsters(suitableMonsters, numMonsters);
             }
             
             // Calculer l'XP total
@@ -704,6 +770,20 @@
             
             // Afficher les résultats
             displayResults(concept, selectedEnvironment, selectedMonsters, totalXP);
+        }
+
+        // Sélectionner des monstres aléatoires sans doublons
+        function selectRandomMonsters(monstersArray, count) {
+            const selected = [];
+            const availableMonsters = [...monstersArray];
+            
+            for (let i = 0; i < count && availableMonsters.length > 0; i++) {
+                const randomIndex = Math.floor(Math.random() * availableMonsters.length);
+                selected.push(availableMonsters[randomIndex]);
+                availableMonsters.splice(randomIndex, 1);
+            }
+            
+            return selected;
         }
 
         // Convertir le défi (CR) en XP
@@ -722,7 +802,18 @@
                 7: 2900,
                 8: 3900,
                 9: 5000,
-                10: 5900
+                10: 5900,
+                11: 7200,
+                12: 8400,
+                13: 10000,
+                14: 11500,
+                15: 13000,
+                16: 15000,
+                17: 18000,
+                18: 20000,
+                19: 22000,
+                20: 25000,
+                21: 33000
             };
             
             return xpTable[cr] || 0;
@@ -739,7 +830,7 @@
             
             // Mettre à jour le texte
             descriptionDiv.textContent = concept;
-            environmentDiv.textContent = `Environnement: ${environments[environment] || environments.random}`;
+            environmentDiv.textContent = `Environnement: ${environments[environment] || environments.any}`;
             xpBadge.textContent = `${xp} XP`;
             
             // Afficher la source des données
@@ -750,50 +841,54 @@
             // Afficher les monstres
             containerDiv.innerHTML = '';
             
-            monsters.forEach(monster => {
-                const monsterCard = document.createElement('div');
-                monsterCard.className = 'monster-card';
-                
-                monsterCard.innerHTML = `
-                    <div class="monster-name">
-                        <span>${monster.name}</span>
-                        <span class="monster-type">${monster.type} (CR ${monster.challenge_rating})</span>
-                    </div>
-                    <div><strong>Classe d'Armure:</strong> ${monster.armor_class || 'Inconnu'}</div>
-                    <div><strong>Points de Vie:</strong> ${monster.hit_points || 'Inconnu'}</div>
-                    <div><strong>Vitesse:</strong> ${getSpeed(monster)}</div>
+            if (monsters.length === 0) {
+                containerDiv.innerHTML = '<p>Aucun monstre ne correspond aux critères sélectionnés. Essayez avec des paramètres différents.</p>';
+            } else {
+                monsters.forEach(monster => {
+                    const monsterCard = document.createElement('div');
+                    monsterCard.className = 'monster-card';
                     
-                    <div class="monster-stats">
-                        <div class="stat">
-                            <div class="stat-value">${monster.strength || '?'}</div>
-                            <div class="stat-name">FOR</div>
+                    monsterCard.innerHTML = `
+                        <div class="monster-name">
+                            <span>${monster.name}</span>
+                            <span class="monster-type">${monster.type} (CR ${monster.challenge_rating})</span>
                         </div>
-                        <div class="stat">
-                            <div class="stat-value">${monster.dexterity || '?'}</div>
-                            <div class="stat-name">DEX</div>
+                        <div><strong>Classe d'Armure:</strong> ${monster.armor_class || 'Inconnu'}</div>
+                        <div><strong>Points de Vie:</strong> ${monster.hit_points || 'Inconnu'}</div>
+                        <div><strong>Vitesse:</strong> ${getSpeed(monster)}</div>
+                        
+                        <div class="monster-stats">
+                            <div class="stat">
+                                <div class="stat-value">${monster.strength || '?'}</div>
+                                <div class="stat-name">FOR</div>
+                            </div>
+                            <div class="stat">
+                                <div class="stat-value">${monster.dexterity || '?'}</div>
+                                <div class="stat-name">DEX</div>
+                            </div>
+                            <div class="stat">
+                                <div class="stat-value">${monster.constitution || '?'}</div>
+                                <div class="stat-name">CON</div>
+                            </div>
+                            <div class="stat">
+                                <div class="stat-value">${monster.intelligence || '?'}</div>
+                                <div class="stat-name">INT</div>
+                            </div>
+                            <div class="stat">
+                                <div class="stat-value">${monster.wisdom || '?'}</div>
+                                <div class="stat-name">SAG</div>
+                            </div>
+                            <div class="stat">
+                                <div class="stat-value">${monster.charisma || '?'}</div>
+                                <div class="stat-name">CHA</div>
+                            </div>
                         </div>
-                        <div class="stat">
-                            <div class="stat-value">${monster.constitution || '?'}</div>
-                            <div class="stat-name">CON</div>
-                        </div>
-                        <div class="stat">
-                            <div class="stat-value">${monster.intelligence || '?'}</div>
-                            <div class="stat-name">INT</div>
-                        </div>
-                        <div class="stat">
-                            <div class="stat-value">${monster.wisdom || '?'}</div>
-                            <div class="stat-name">SAG</div>
-                        </div>
-                        <div class="stat">
-                            <div class="stat-value">${monster.charisma || '?'}</div>
-                            <div class="stat-name">CHA</div>
-                        </div>
-                    </div>
-                    ${monster.attacks ? `<div><strong>Attaques:</strong> ${Array.isArray(monster.attacks) ? monster.attacks.join(', ') : monster.attacks}</div>` : ''}
-                `;
-                
-                containerDiv.appendChild(monsterCard);
-            });
+                        ${monster.attacks ? `<div><strong>Attaques:</strong> ${Array.isArray(monster.attacks) ? monster.attacks.join(', ') : monster.attacks}</div>` : ''}
+                    `;
+                    
+                    containerDiv.appendChild(monsterCard);
+                });
+            }
             
             // Afficher les résultats
             resultsDiv.classList.remove('hidden');
